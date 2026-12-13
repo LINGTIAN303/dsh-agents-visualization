@@ -2,6 +2,28 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.3] - 2026-12-14
+
+### 修复
+
+- **适配 DSH `0.3.0-rc.1`：接口不再全部返回 503。**
+  DSH `0.2.2-rc.2` 起移除了 `connection.requestRejection`，路由的准入判断整体前移到
+  `webServer.register({ auth })`（由载体在 handler 之前完成 Host / Origin 校验与凭据认证，
+  未通过即回 401 / 403 / 503）。本插件的信任栅栏此前把它当作唯一依据，方法不存在就
+  按 fail-closed 一律拒绝 —— 在 `0.3.x` 上表现为「规则」页能打开，但每个请求都是 503。
+  现在改为两代宿主共用一个 handler：
+  - 路由注册声明 `auth: 'required'`，新版宿主据此准入；旧版宿主忽略该字段，
+    仍由 handler 内的 `trustRejection` 判断。
+  - `trustRejection` 只在 `connection` 服务整体缺失时才拒绝；`requestRejection`
+    不存在视为「准入已交给载体」而放行，不再误判为故障。
+  - 启动期告警条件同步收紧，避免新版宿主上打出误导性的「connection 不可用」。
+
+### 变更
+
+- `package.json` 增加 `engines.dsh`（`^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3 || ^0.3.0-rc.1`），
+  覆盖已实测的两代宿主；`0.3.0-rc.1` 同时记入 `dsh.compatibility.dshReleases`。
+- 版本号 `0.2.2` → `0.2.3`。
+
 ## [0.2.2] - 2026-11-07
 
 ### 功能
