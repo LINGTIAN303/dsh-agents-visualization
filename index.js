@@ -529,14 +529,7 @@ function getService(ctx, name) {
 }
 
 /**
- * 信任栅栏。优先用 connection.requestRejection（同步方法，返回 401/403 或 undefined）；
- * connection 不可用时按 fail-closed 处理：只放行回环 Host（契约 §2）。
- * @param {any} ctx - Cordis 上下文。
- * @param {import('node:http').IncomingMessage} req - node:http 请求对象。
- * @returns {0|number} 0 表示放行，否则是要回的 HTTP 状态码。
- */
-/**
- * 信任栅栏。优先用 connection.requestRejection（同步，返回 401/403 或 undefined）。
+ * 信任栅栏（两代 DSH 共用一条代码路径）。
  *
  * 安全模型（fail-closed）：这个接口能读写用户的**全局规则文件**，
  * 一旦被未认证请求打中，攻击者就能往 AGENTS.md 里注入指令。
@@ -549,16 +542,26 @@ function getService(ctx, name) {
  *   · 校验 Origin / 登录态只有 connection 服务能做；没有它就没有可信依据，
  *     唯一安全的选择是拒绝。
  *
+ * 准入方式按 Host 世代分工：
+ *   · DSH ≤ 0.2.2 —— 路由没有 `auth`，handler 自行调 `connection.requestRejection`
+ *     （同步返回 401/403，或 undefined 表示放行）。
+ *   · DSH ≥ 0.2.3 —— 该方法已移除，栅栏前移到 WebServer 路由声明的 `auth`
+ *     （见 apply 里注册时的 `auth: 'required'`），handler 只在已准入时才被调用。
+ *     此处靠可选调用兼容：方法不存在就跳过，判定交给载体。
+ *
  * @param {any} ctx - Cordis 上下文。
  * @param {import('node:http').IncomingMessage} req - node:http 请求对象。
  * @returns {number} 0 表示放行，否则是要回的 HTTP 状态码。
  */
 function trustRejection(ctx, req) {
   const connection = getService(ctx, 'connection')
-  if (connection === undefined || typeof connection.requestRejection !== 'function') {
+  if (connection === undefined) {
     // 没有认证服务 → 无法判断请求是否可信 → 一律拒绝（fail-closed）。
+    // 新版 Host 上这条分支不会命中：connection 正是准入决策的来源。
     return 503
   }
+  // 旧版宿主才有该方法；新版宿主已由路由 auth 完成准入，无需求值。
+  if (typeof connection.requestRejection !== 'function') return 0
   try {
     const rejection = connection.requestRejection(req)
     if (rejection === undefined || rejection === null || rejection === false) return 0
@@ -2016,9 +2019,11 @@ export default {
     // 安全自查：能读写用户全局规则文件的插件，不能承受弱栅栏。
     // connection 缺失时 trustRejection 会拒绝全部请求（fail-closed），
     // 这里提前把原因写进日志，免得用户看到 503 不知道怎么回事。
+    // 注意：DSH ≥ 0.2.3 的 connection 没有 requestRejection（准入已前移到路由 auth），
+    // 那不是故障，不能按缺失告警。
     try {
       const connection = ctx.get('connection')
-      if (connection === undefined || typeof connection.requestRejection !== 'function') {
+      if (connection === undefined) {
         ctx.logger?.warn?.(
           `[${PLUGIN_NAME}] connection 服务不可用：无法校验请求的 Origin 与登录态，` +
             'HTTP 接口将拒绝全部请求（fail-closed，返回 503）。请先修复 connection 服务。',
@@ -2046,7 +2051,16 @@ export default {
       }
     }
     ctx.effect(
-      () => ctx.webServer.register({ kind: 'prefix', path: API_PREFIX, handler }),
+      () =>
+        ctx.webServer.register({
+          kind: 'prefix',
+          path: API_PREFIX,
+          // DSH ≥ 0.2.3 的准入声明：载体在调用 handler 之前完成 Host/Origin 校验与凭据认证，
+          // 未通过即回 401/403/503。旧版宿主不认识该字段，会忽略它并走 handler 内的
+          // trustRejection —— 两代宿主因此共用同一个 handler。
+          auth: 'required',
+          handler,
+        }),
       `${PLUGIN_NAME}: api`,
     )
   },

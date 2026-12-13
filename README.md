@@ -102,7 +102,8 @@ Claude Code · Codex CLI · Gemini CLI · Cursor · TRAE / TRAE CN · CodeBuddy 
 
 ## 兼容性
 
-- DSH `0.2.x`（在 `0.2.1-rc.5` 与 `0.2.2-rc.1` 上验证；`0.2.2+` 设置导航显示「规则」图标，旧版回退默认齿轮）
+- DSH `0.2.x` / `0.3.x`（在 `0.2.1-rc.5`、`0.2.2-rc.1` 与 `0.3.0-rc.1` 上验证；`0.2.2+` 设置导航显示「规则」图标，旧版回退默认齿轮）
+- 两代宿主的准入分工：`0.2.2-rc.2` 起 DSH 移除了 `connection.requestRejection`，改由 `webServer.register({ auth })` 在 handler 之前完成认证。插件按此声明 `auth: 'required'`，并在 handler 内保留旧版判断，因此同一份代码在两代宿主上都只放行已认证请求。
 - Node.js `>= 20`
 
 ## 许可
@@ -190,7 +191,8 @@ Persisted to `~/.dsh/agents-visualization.json`:
 
 ## Compatibility
 
-- DSH `0.2.x` (verified on `0.2.1-rc.5` and `0.2.2-rc.1`; on `0.2.2+` the settings nav shows a Rules icon, older versions fall back to the default gear)
+- DSH `0.2.x` / `0.3.x` (verified on `0.2.1-rc.5`, `0.2.2-rc.1` and `0.3.0-rc.1`; on `0.2.2+` the settings nav shows a Rules icon, older versions fall back to the default gear)
+- Admission split across Host generations: since `0.2.2-rc.2` DSH has removed `connection.requestRejection` and moved authentication into `webServer.register({ auth })`, which runs before the handler. The plugin declares `auth: 'required'` and keeps the old check inside the handler, so one code path admits only authenticated requests on both generations.
 - Node.js `>= 20`
 
 ## License
